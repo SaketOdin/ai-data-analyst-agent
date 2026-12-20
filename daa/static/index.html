@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Data Analyst Agent</title>
+<style>
+  :root { --fg:#1d232b; --muted:#5b6673; --line:#dde2e8; --accent:#2f5fd0; --bad:#b3261e; --ok:#1e7a3c; }
+  body { font: 15px/1.5 system-ui, sans-serif; color: var(--fg); max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.4rem; margin-bottom: .2rem; } .muted { color: var(--muted); }
+  section { border: 1px solid var(--line); border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+  input[type=text] { width: 70%; padding: .5rem; } button { padding: .5rem .9rem; background: var(--accent); color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+  pre { background: #f6f8fa; padding: .6rem; overflow-x: auto; font-size: 12.5px; }
+  .step { border-left: 3px solid var(--line); padding-left: .7rem; margin: .5rem 0; }
+  .err { color: var(--bad); } .ok { color: var(--ok); } img { max-width: 100%; }
+</style>
+</head>
+<body>
+<h1>AI Data Analyst Agent</h1>
+<p class="muted">Upload CSVs, ask a question, watch the agent plan, query, compute, chart and verify.</p>
+
+<section>
+  <strong>1. Dataset</strong><br>
+  <input type="file" id="files" multiple accept=".csv,.tsv">
+  <button id="upload">Upload</button>
+  <span id="dsinfo" class="muted"></span>
+</section>
+
+<section>
+  <strong>2. Question</strong><br>
+  <input type="text" id="question" placeholder="e.g. Which region had the highest revenue in Q4, and how does it compare to Q3?">
+  <button id="ask">Ask</button>
+</section>
+
+<section id="out" hidden>
+  <div id="plan"></div>
+  <div id="steps"></div>
+  <div id="answer"></div>
+</section>
+
+<script>
+let datasetId = null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+$("upload").onclick = async () => {
+  const fd = new FormData();
+  for (const f of $("files").files) fd.append("files", f);
+  fd.append("name", "ui-upload");
+  const r = await fetch("/v1/datasets/upload", { method: "POST", body: fd });
+  const j = await r.json();
+  if (!r.ok) { $("dsinfo").textContent = j.detail; return; }
+  datasetId = j.dataset_id;
+  $("dsinfo").textContent = `${j.dataset_id}: ` + j.tables.map((t) => `${t.name} (${t.row_count} rows)`).join(", ");
+};
+
+$("ask").onclick = async () => {
+  if (!datasetId) { alert("Upload a dataset first"); return; }
+  $("out").hidden = false; $("plan").innerHTML = ""; $("steps").innerHTML = ""; $("answer").innerHTML = "";
+  const r = await fetch(`/v1/datasets/${datasetId}/ask`, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: $("question").value, stream: true }),
+  });
+  const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = "";
+  for (;;) {
+    const { value, done } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i; while ((i = buf.indexOf("\n\n")) >= 0) {
+      const raw = buf.slice(0, i); buf = buf.slice(i + 2);
+      const type = (raw.match(/^event: (.*)$/m) || [])[1]; const data = JSON.parse((raw.match(/^data: (.*)$/m) || [])[1] || "{}");
+      render(type, data);
+    }
+  }
+};
+
+function render(type, d) {
+  const steps = $("steps");
+  if (type === "plan") $("plan").innerHTML = "<strong>Plan</strong><ol>" + d.steps.map((s) => `<li>${esc(s)}</li>`).join("") + "</ol>";
+  if (type === "tool_call") steps.insertAdjacentHTML("beforeend", `<div class="step"><strong>${esc(d.name)}</strong> <span class="muted">${esc(d.id)}</span><pre>${esc(d.input.sql || d.input.code || JSON.stringify(d.input, null, 1))}</pre></div>`);
+  if (type === "tool_result") steps.insertAdjacentHTML("beforeend", `<div class="step ${d.is_error ? "err" : ""}"><pre>${esc(JSON.stringify(d.output, null, 1).slice(0, 1500))}</pre></div>`);
+  if (type === "verification") steps.insertAdjacentHTML("beforeend", `<div class="step ${d.status === "failed" ? "err" : "ok"}">verification: <strong>${esc(d.status)}</strong> ${d.issues.map((x) => esc(x.message)).join("; ")}</div>`);
+  if (type === "final") {
+    const a = d.answer ? esc(d.answer.text).replace(/\n/g, "<br>") : `<span class="err">${esc(d.error || d.status)}</span>`;
+    const charts = d.charts.filter((c) => c.png_path).map((c) => `<img alt="${esc(c.title)}" src="/v1/runs/${d.run_id}/charts/${c.chart_id}.png">`).join("");
+    $("answer").innerHTML = `<h3>Answer</h3><p>${a}</p>${charts}<p class="muted">status ${esc(d.status)} | verification ${esc(d.verification.status)} | ${d.llm_calls} LLM calls, ${d.tool_calls} tool calls | $${d.cost_usd.toFixed(4)} | run ${esc(d.run_id)}</p>`;
+  }
+}
+</script>
+</body>
+</html>

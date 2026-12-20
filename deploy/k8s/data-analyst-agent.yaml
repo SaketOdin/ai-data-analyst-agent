@@ -1,0 +1,94 @@
+# Kubernetes manifests for the analyst API.
+#
+# State today is local disk (per-dataset DuckDB files + the SQLite run store), so this
+# runs as a single-replica StatefulSet with a PVC. Scaling out means moving the run store
+# to Postgres and datasets to object storage (see docs/ARCHITECTURE.md, "Scaling").
+#
+# The Python sandbox runs as a subprocess inside this pod. The pod is hardened (non-root,
+# read-only root FS, no privilege escalation, all capabilities dropped, egress limited
+# to the Anthropic API by NetworkPolicy) and can be scheduled on gVisor via RuntimeClass.
+apiVersion: v1
+kind: Namespace
+metadata: { name: data-analyst }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: daa-config, namespace: data-analyst }
+data:
+  DAA_ENV: prod
+  DAA_LLM_PROVIDER: claude
+  DAA_CLAUDE_MODEL: claude-opus-5-5
+  DAA_CLAUDE_EFFORT: medium
+  DAA_SANDBOX_BACKEND: local
+  DAA_SANDBOX_MEMORY_MB: "2048"
+  DAA_AGENT_MAX_COST_USD: "1.00"
+  DAA_DATA_DIR: /var/lib/daa
+  DAA_ALLOWED_DB_DIRS: /var/lib/daa/connected
+  DAA_OTEL_ENABLED: "false"
+---
+# ANTHROPIC_API_KEY and DAA_API_KEYS live in the `daa-secrets` Secret, ideally synced
+# from a secrets manager (External Secrets Operator). Never commit it.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: daa-api, namespace: data-analyst }
+spec:
+  serviceName: daa-api
+  replicas: 1
+  selector: { matchLabels: { app: daa-api } }
+  template:
+    metadata:
+      labels: { app: daa-api }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "8000", prometheus.io/path: /metrics }
+    spec:
+      # runtimeClassName: gvisor   # uncomment where a gVisor RuntimeClass is installed
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: api
+          image: ghcr.io/saketodin/ai-data-analyst-agent:latest
+          ports: [{ containerPort: 8000 }]
+          envFrom: [{ configMapRef: { name: daa-config } }, { secretRef: { name: daa-secrets } }]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          resources:
+            requests: { cpu: 500m, memory: 1Gi }
+            limits: { cpu: "2", memory: 4Gi }
+          readinessProbe: { httpGet: { path: /readyz, port: 8000 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8000 }, periodSeconds: 10 }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/daa }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 1Gi }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources: { requests: { storage: 20Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: daa-api, namespace: data-analyst }
+spec:
+  selector: { app: daa-api }
+  ports: [{ port: 80, targetPort: 8000 }]
+---
+# Egress: DNS + HTTPS only (Anthropic API). Add the Postgres CIDR if you enable that connector.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: daa-api, namespace: data-analyst }
+spec:
+  podSelector: { matchLabels: { app: daa-api } }
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - ports: [{ port: 8000 }]
+  egress:
+    - ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - ports: [{ port: 443, protocol: TCP }]

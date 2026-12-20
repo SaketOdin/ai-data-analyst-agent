@@ -1,0 +1,17 @@
+# Local stack: the API plus an optional Postgres to try the read-only Postgres connector.
+services:
+  api:
+    build: .
+    ports: ["8000:8000"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DAA_POSTGRES_ENABLED: "true"
+    volumes: ["daa-data:/var/lib/daa"]
+  postgres:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: analyst, POSTGRES_PASSWORD: analyst, POSTGRES_DB: shop }
+    ports: ["5432:5432"]
+volumes:
+  daa-data: {}

@@ -1,0 +1,71 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "ai-data-analyst-agent"
+version = "0.1.0"
+description = "AI data analyst agent: upload a CSV or connect a database, ask in plain English, get SQL, Python analysis, charts and a verified answer. Built on Claude with a traced, bounded tool-use loop."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "python-multipart>=0.0.12",
+    "anthropic>=1.0",
+    "duckdb>=1.1",
+    "sqlglot>=25.0",
+    "pandas>=2.2",
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "jsonschema>=4.23",
+    "prometheus-client>=0.21",
+    "structlog>=24.4",
+]
+
+[project.optional-dependencies]
+png = ["matplotlib>=3.9"]
+postgres = ["psycopg[binary]>=3.2"]
+stats = ["statsmodels>=0.14"]
+otel = [
+    "opentelemetry-sdk>=1.28",
+    "opentelemetry-exporter-otlp>=1.28",
+    "opentelemetry-instrumentation-fastapi>=0.49b0",
+]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "types-jsonschema>=4.23",
+    "pandas-stubs>=2.2",
+    "matplotlib>=3.9",
+]
+
+[project.scripts]
+daa = "daa.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["daa"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "ASYNC", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+ignore_missing_imports = true
+warn_unused_ignores = true
