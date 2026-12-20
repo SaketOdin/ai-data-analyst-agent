@@ -8,6 +8,9 @@
     8000,
     5432
   ],
+  "features": {
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
   "containerEnv": {
     "DAA_TEST_PG_DSN": "postgresql://analyst:analyst@localhost:5432/shop"
   },
