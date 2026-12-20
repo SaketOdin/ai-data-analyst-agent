@@ -1,0 +1,24 @@
+{
+  "name": "ai-data-analyst-agent",
+  "dockerComposeFile": "compose.yaml",
+  "service": "app",
+  "workspaceFolder": "/workspace",
+  "shutdownAction": "stopCompose",
+  "forwardPorts": [
+    8000,
+    5432
+  ],
+  "containerEnv": {
+    "DAA_TEST_PG_DSN": "postgresql://analyst:analyst@localhost:5432/shop"
+  },
+  "postCreateCommand": "pip install -e \".[dev,postgres]\"",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "charliermarsh.ruff",
+        "ms-python.mypy-type-checker"
+      ]
+    }
+  }
+}

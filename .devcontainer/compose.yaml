@@ -1,0 +1,18 @@
+services:
+  app:
+    image: "mcr.microsoft.com/devcontainers/python:1-3.12-bookworm"
+    volumes:
+      - "..:/workspace:cached"
+    command: "sleep infinity"
+  postgres:
+    image: "postgres:17-alpine"
+    restart: "unless-stopped"
+    network_mode: "service:app"
+    environment:
+      POSTGRES_USER: "analyst"
+      POSTGRES_PASSWORD: "analyst"
+      POSTGRES_DB: "shop"
+    volumes:
+      - "pgdata:/var/lib/postgresql/data"
+volumes:
+  pgdata: {}
