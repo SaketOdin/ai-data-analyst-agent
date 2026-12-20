@@ -14,7 +14,11 @@
   "containerEnv": {
     "DAA_TEST_PG_DSN": "postgresql://analyst:analyst@localhost:5432/shop"
   },
-  "postCreateCommand": "pip install -e \".[dev,postgres]\"",
+  "remoteEnv": {
+    "PATH": "/home/vscode/.venv/bin:${containerEnv:PATH}",
+    "VIRTUAL_ENV": "/home/vscode/.venv"
+  },
+  "postCreateCommand": "python -m venv /home/vscode/.venv && /home/vscode/.venv/bin/pip install -e \".[dev,postgres]\"",
   "customizations": {
     "vscode": {
       "extensions": [
