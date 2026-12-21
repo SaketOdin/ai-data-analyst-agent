@@ -193,8 +193,6 @@ docs/           architecture, ADRs, interview guide
   "Scaling" for the path to horizontal scale.
 * The web UI is intentionally minimal (plain HTML + fetch-based SSE, PNG charts).
 
-Designed and directed by Saket Gupta; code largely written with Claude (AI pair-programmer).
-
 ## Run in a dev container
 
 Needs Docker Desktop and VS Code with the **Dev Containers** extension (or the `devcontainer` CLI).
