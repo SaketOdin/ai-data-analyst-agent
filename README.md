@@ -193,7 +193,7 @@ docs/           architecture, ADRs, interview guide
   "Scaling" for the path to horizontal scale.
 * The web UI is intentionally minimal (plain HTML + fetch-based SSE, PNG charts).
 
-Built with AI assistance (Claude).
+Designed and directed by Saket Gupta; code largely written with Claude (AI pair-programmer).
 
 ## Run in a dev container
 
