@@ -183,7 +183,6 @@ def guard_sql(
             raise SqlGuardError("forbidden_statement", "locking clauses are not allowed")
 
     known = {t.lower() for t in allowed_tables}
-    cte_names = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
     referenced: set[str] = set()
     for table in tree.find_all(exp.Table):
         # A table-valued function in FROM parses as Table(this=Anonymous/Func(...)).
@@ -193,9 +192,9 @@ def guard_sql(
         if table.args.get("catalog") is not None:
             raise SqlGuardError("unknown_table", f"cross-database reference {table.sql()} is not allowed")
         name = table.name.lower()
-        if name in cte_names:
-            continue
         schema = table.db.lower() if table.db else ""
+        if not schema and _is_cte(table):
+            continue
         if schema and schema not in {"main", "public"}:
             raise SqlGuardError("unknown_table", f"schema {table.db!r} is not allowed")
         if name not in known:
@@ -204,6 +203,35 @@ def guard_sql(
 
     limited = _apply_limit(tree, max_rows)
     return GuardedQuery(sql=limited.sql(dialect=dialect), tables=frozenset(referenced), limit=max_rows)
+
+
+def _is_cte(table: exp.Table) -> bool:
+    """True when an unqualified name resolves to a CTE that is in scope at this point.
+
+    A CTE is visible in the query it is attached to and in later CTEs of the same WITH. Its own body
+    sees it only in the recursive (right-hand) branch of a UNION under WITH RECURSIVE; anywhere
+    else the same name is the real table, so it has to pass the allowlist.
+    """
+    name = table.name.lower()
+    path: list[Any] = [table]
+    while path[-1].parent is not None:
+        path.append(path[-1].parent)
+    inside = {id(node) for node in path}
+    for node in path:
+        with_ = node.args.get("with_") or node.args.get("with")  # the key was renamed in newer sqlglot
+        if not isinstance(with_, exp.With):
+            continue
+        for cte in with_.expressions:
+            within = id(cte) in inside
+            if cte.alias_or_name.lower() == name:
+                if not within:
+                    return True
+                body = cte.this
+                return bool(with_.args.get("recursive") and isinstance(body, exp.SetOperation)
+                            and id(body.expression) in inside)
+            if within:
+                break  # later CTEs are not visible from here
+    return False
 
 
 def _apply_limit(tree: exp.Query, max_rows: int) -> exp.Query:

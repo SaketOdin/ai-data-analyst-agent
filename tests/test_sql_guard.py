@@ -88,6 +88,33 @@ def test_cte_names_are_allowed_but_still_checked_inside() -> None:
         g("WITH x AS (SELECT * FROM secrets) SELECT * FROM x")
 
 
+@pytest.mark.parametrize("sql", [
+    "WITH secret AS (SELECT 1) SELECT * FROM main.secret",
+    "SELECT * FROM (WITH secret AS (SELECT 1 AS x) SELECT * FROM secret) AS q, secret",
+    "WITH secret AS (SELECT * FROM secret) SELECT * FROM secret",
+    "WITH RECURSIVE secret AS (SELECT * FROM secret) SELECT * FROM secret",
+    "WITH RECURSIVE secret AS (SELECT a FROM secret UNION ALL SELECT 1) SELECT * FROM secret",
+    "WITH q AS (SELECT * FROM secret), secret AS (SELECT 1) SELECT * FROM q",
+])
+def test_cte_name_does_not_unlock_a_hidden_table(sql: str) -> None:
+    for dialect in ("duckdb", "sqlite", "postgres"):
+        with pytest.raises(SqlGuardError) as exc:
+            g(sql, dialect=dialect)
+        assert exc.value.reason == "unknown_table"
+
+
+@pytest.mark.parametrize("sql", [
+    "WITH a AS (SELECT * FROM orders), b AS (SELECT * FROM a) SELECT * FROM a JOIN b USING (id)",
+    "WITH x AS (SELECT 1 AS n) SELECT * FROM x UNION ALL SELECT * FROM x",
+    "WITH x AS (SELECT 1 AS n) SELECT * FROM orders WHERE id IN (SELECT n FROM x)",
+    "WITH RECURSIVE n AS (SELECT 1 AS i UNION ALL SELECT i + 1 FROM n WHERE i < 5) SELECT * FROM n",
+    "WITH a AS (WITH b AS (SELECT * FROM orders) SELECT * FROM b) SELECT * FROM a",
+])
+def test_ctes_in_scope_are_allowed(sql: str) -> None:
+    for dialect in ("duckdb", "sqlite", "postgres"):
+        g(sql, dialect=dialect)
+
+
 def test_comment_tricks_do_not_hide_statements() -> None:
     with pytest.raises(SqlGuardError):
         g("SELECT 1 /* harmless */; DELETE FROM orders -- bye")
