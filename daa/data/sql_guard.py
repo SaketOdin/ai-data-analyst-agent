@@ -227,8 +227,9 @@ def _is_cte(table: exp.Table) -> bool:
                 if not within:
                     return True
                 body = cte.this
-                return bool(with_.args.get("recursive") and isinstance(body, exp.SetOperation)
-                            and id(body.expression) in inside)
+                return bool(
+                    with_.args.get("recursive") and isinstance(body, exp.SetOperation) and id(body.expression) in inside
+                )
             if within:
                 break  # later CTEs are not visible from here
     return False
